@@ -38,9 +38,11 @@ export default function MatchRow({ match, lang }) {
     ? new Date(match.kickoff).toLocaleTimeString(lang === "ar" ? "ar-MA" : "en-GB", { hour: "2-digit", minute: "2-digit" })
     : "";
 
+  const day = match.kickoff ? String(match.kickoff).slice(0, 10) : "";
+
   return (
     <Link
-      to={`/sports/match/${match.id}`}
+      to={`/sports/match/${match.id}${day ? `?d=${day}` : ""}`}
       className="flex items-center gap-2 px-3 py-2.5 transition-colors hover:bg-[#F5F3FF] dark:hover:bg-[#332F63]"
     >
       <div className="w-11 shrink-0 text-center">

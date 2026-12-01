@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { useI18n } from "@/lib/i18n";
 import { CalendarDays, Loader2, Radio, RefreshCw, Trophy } from "lucide-react";
@@ -7,6 +7,7 @@ import DayTabs from "@/components/sports/DayTabs";
 import RegionTabs from "@/components/sports/RegionTabs";
 import LeagueSection from "@/components/sports/LeagueSection";
 import LiveNowStrip from "@/components/sports/LiveNowStrip";
+import RecentResults from "@/components/sports/RecentResults";
 import StandingsView from "@/components/sports/StandingsView";
 
 const TEXT = {
@@ -57,18 +58,27 @@ export default function Sports() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
+  const cacheRef = useRef(new Map());
+
   const load = useCallback(async (targetDate, silent) => {
-    if (!silent) {
+    const cached = cacheRef.current.get(targetDate);
+    if (cached) {
+      setData(cached);
+      setError(false);
+      setLoading(false);
+      silent = true;
+    } else if (!silent) {
       setLoading(true);
       setError(false);
     }
     try {
       const res = await base44.functions.invoke("sportsCalendar", { action: "board", date: targetDate });
       if (res.data?.error) throw new Error(res.data.error);
+      cacheRef.current.set(targetDate, res.data);
       setData(res.data);
       setError(false);
     } catch {
-      if (!silent) {
+      if (!cached && !silent) {
         setData(null);
         setError(true);
       }
@@ -160,6 +170,8 @@ export default function Sports() {
           )}
 
           <LiveNowStrip matches={data?.live_matches} lang={lang} />
+
+          <RecentResults matches={data?.recent_results} lang={lang} />
 
           <DayTabs value={date} onChange={setDate} lang={lang} />
 

@@ -28,7 +28,12 @@ export default function MatchDetail() {
         setFailed(false);
       }
       try {
-        const res = await base44.functions.invoke("sportsCalendar", { action: "match", matchId: id });
+        const day = new URLSearchParams(window.location.search).get("d");
+        const res = await base44.functions.invoke("sportsCalendar", {
+          action: "match",
+          matchId: id,
+          date: day || undefined,
+        });
         if (res.data?.error) throw new Error(res.data.error);
         setMatch(res.data);
         setFailed(false);
