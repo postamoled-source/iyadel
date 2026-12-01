@@ -104,16 +104,25 @@ export default function StandingsView({ lang }) {
     if (leagueId) load(leagueId);
   }, [leagueId, load]);
 
-  const options = useMemo(
-    () =>
-      regions.flatMap((region) =>
-        region.items.map((item) => ({
-          value: String(item.id),
-          label: lang === "ar" ? item.name_ar : item.name,
-        }))
-      ),
-    [regions, lang]
-  );
+  const options = useMemo(() => {
+    const flat = regions.flatMap((region) =>
+      region.items.map((item) => ({
+        value: String(item.id),
+        label: lang === "ar" ? item.name_ar : item.name,
+        country: item.country,
+      }))
+    );
+    // Several countries share a competition name (Premier League, Cup, ...),
+    // so the country is added only where the label would otherwise repeat.
+    const seen = flat.reduce((acc, item) => {
+      acc[item.label] = (acc[item.label] || 0) + 1;
+      return acc;
+    }, {});
+    return flat.map((item) => ({
+      value: item.value,
+      label: seen[item.label] > 1 && item.country ? `${item.label} · ${item.country}` : item.label,
+    }));
+  }, [regions, lang]);
 
   const groups = data?.groups || [];
   const legend = data?.legend || [];

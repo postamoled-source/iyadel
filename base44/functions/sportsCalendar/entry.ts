@@ -139,6 +139,78 @@ const AR_NAMES = {
   "Africa|CAF Confederation Cup": "كأس الكونفدرالية الأفريقية",
   "World|World Cup": "كأس العالم",
   "World|Club World Cup": "كأس العالم للأندية",
+  "Saudi Arabia|Saudi Professional League": "دوري روشن السعودي",
+  "Qatar|Qatar Stars League": "دوري نجوم قطر",
+  "Tunisia|Ligue I": "الدوري التونسي",
+  "United Arab Emirates|Pro League": "دوري أدنوك الإماراتي",
+  "Iraq|Iraq Stars League": "دوري نجوم العراق",
+  "Jordan|Pro League": "الدوري الأردني",
+  "Bahrain|Premier League": "الدوري البحريني",
+  "Oman|Professional League": "الدوري العماني",
+  "Egypt|2. Division A": "دوري القسم الثاني المصري",
+  "Africa|Champions League": "دوري أبطال أفريقيا",
+  "Africa|Confederation Cup": "كأس الكونفدرالية الأفريقية",
+  "International|Knockout Stages": "الأدوار الإقصائية",
+  "International|Central American Cup": "كأس أمريكا الوسطى",
+  "International|CONCACAF Caribbean Cup": "كأس الكاريبي",
+  "Belgium|Belgian Pro League": "الدوري البلجيكي",
+  "Greece|Super League": "الدوري اليوناني",
+  "Scotland|Premiership": "الدوري الاسكتلندي",
+  "Poland|Ekstraklasa": "الدوري البولندي",
+  "Croatia|HNL": "الدوري الكرواتي",
+  "Serbia|Super Liga": "الدوري الصربي",
+  "Ukraine|Premier League": "الدوري الأوكراني",
+  "Russia|Premier League": "الدوري الروسي",
+  "Switzerland|Super League": "الدوري السويسري",
+  "Austria|Bundesliga": "الدوري النمساوي",
+  "Denmark|Superliga": "الدوري الدنماركي",
+  "Sweden|Allsvenskan": "الدوري السويدي",
+  "Norway|Eliteserien": "الدوري النرويجي",
+  "Czech Republic|1st League": "الدوري التشيكي",
+  "Romania|Liga 1": "الدوري الروماني",
+  "Hungary|NB I": "الدوري المجري",
+  "Bulgaria|Parva Liga": "الدوري البلغاري",
+  "Israel|Premier League": "الدوري الإسرائيلي",
+  "Cyprus|1st Division": "الدوري القبرصي",
+  "Holland|KNVB Beker": "كأس هولندا",
+  "Turkey|Turkiye Cup": "كأس تركيا",
+  "Belgium|Belgian Cup": "كأس بلجيكا",
+  "Greece|Greece Cup": "كأس اليونان",
+  "Romania|Romanian Cup": "كأس رومانيا",
+  "Scotland|Scottish Cup": "كأس اسكتلندا",
+  "Denmark|DBU Pokalen": "كأس الدنمارك",
+  "Poland|Cup": "كأس بولندا",
+  "Switzerland|Cup": "كأس سويسرا",
+  "Croatia|Cup": "كأس كرواتيا",
+  "Czech Republic|Cup": "كأس التشيك",
+  "Slovakia|Slovak Cup": "كأس سلوفاكيا",
+  "Japan|J1 League": "الدوري الياباني",
+  "Australia|A-League": "الدوري الأسترالي",
+  "India|Super League": "الدوري الهندي",
+  "India|Indian Football League": "الدوري الهندي",
+  "Indonesia|Super League": "الدوري الإندونيسي",
+  "Malaysia|Super League": "الدوري الماليزي",
+  "Thailand|Thai League": "الدوري التايلاندي",
+  "Vietnam|V-League": "الدوري الفيتنامي",
+  "Iran|Persian Gulf Pro League": "دوري المحترفين الإيراني",
+  "Uzbekistan|Super League": "الدوري الأوزبكي",
+  "Hong Kong|Premier League": "الدوري الهونغ كونغي",
+  "Singapore|Singapore Premier League": "الدوري السنغافوري",
+  "Mexico|Liga MX": "الدوري المكسيكي",
+  "Argentina|Copa Argentina": "كأس الأرجنتين",
+  "Colombia|Primera A": "الدوري الكولومبي",
+  "Chile|Primera Division": "الدوري التشيلي",
+  "Peru|Liga 1": "الدوري البيروفي",
+  "Ecuador|Serie A": "الدوري الإكوادوري",
+  "Paraguay|Division Profesional": "الدوري الباراغواياني",
+  "Uruguay|Liga AUF Uruguaya": "الدوري الأوروغوياني",
+  "Bolivia|Primera Division": "الدوري البوليفي",
+  "Venezuela|Primera Division": "الدوري الفنزويلي",
+  "South Africa|Premiership": "الدوري الجنوب أفريقي",
+  "Nigeria|NPFL": "الدوري النيجيري",
+  "Kenya|Premier League": "الدوري الكيني",
+  "Tanzania|Premier League": "الدوري التنزاني",
+  "Cameroon|Elite 1": "الدوري الكاميروني",
 };
 
 function regionOf(country) {
@@ -247,6 +319,7 @@ function compareSections(a, b, regionKey) {
   const rankB = order.indexOf(b.country);
   return (
     compRank(a.name) - compRank(b.name) ||
+    minorRank(a.name) - minorRank(b.name) ||
     (rankA === -1 ? 99 : rankA) - (rankB === -1 ? 99 : rankB) ||
     a.name.localeCompare(b.name)
   );
@@ -284,6 +357,10 @@ async function fetchDay(date) {
       region,
       country,
       logo: "",
+      ccd: String(stage.Ccd || ""),
+      scd: String(stage.Scd || ""),
+      comp: String(stage.CompN || ""),
+      badge: String(stage.badgeUrl || ""),
       matches: events.map((event) => normalizeEvent(event, meta)).sort(byKickoff),
     };
     for (const event of events) index.set(String(event.Eid), { event, section });
@@ -321,6 +398,145 @@ async function fetchDay(date) {
   CACHE.set(key, { at: Date.now(), ttl: hasLive ? TTL_LIVE : TTL_PAST, data: payload });
   if (CACHE.size > 80) CACHE.delete(CACHE.keys().next().value);
   return payload;
+}
+
+// "Copa del Rey: Round 2" / "Romanian Cup: Group B" -> "Copa del Rey"
+function cleanName(name) {
+  const base = String(name || "").split(":")[0].trim();
+  return base
+    .replace(
+      /\s*[-–]?\s*(round|group|qualification|play-?offs?|knockout|final stage|closing|relegation|promotion|championship group|apertura|clausura)\b.*$/i,
+      ""
+    )
+    .trim();
+}
+
+// Second and third tiers are pushed to the bottom of the competition picker
+// instead of being hidden, so every league stays reachable.
+const MINOR =
+  /(\b[2-9]\.\s|\b(ii|iii)\b|division [bc]\b|segunda|primera b|primera c|rfef|primavera|women|u-?1\d|u-?2\d|reserve|academy|challenger|national division|eerste|tweede|esiliiga|superettan|meistriliiga|prva nl|nacional b|federal a|liga de expansion|primera premier|liga premier|1st lig|2nd lig|1st division|2nd division|1\. division|2\. liga|2nd league|2\. snl|ii liga|elite 1|1-cfl)/i;
+
+function minorRank(name) {
+  return MINOR.test(String(name || "")) ? 1 : 0;
+}
+
+// A full week each side of today, so continental competitions that play
+// midweek and league rounds at the weekend are both covered.
+const COMPETITION_DAYS = 6;
+const TTL_COMPETITIONS = 6 * 3_600_000;
+
+async function fetchCompetitions() {
+  const key = `competitions:${COMPETITION_DAYS}`;
+  const hit = CACHE.get(key);
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.data;
+
+  const today = todayKey();
+  const dates = [];
+  for (let offset = -COMPETITION_DAYS; offset <= COMPETITION_DAYS; offset++) {
+    const day = shiftDate(today, offset);
+    if (day) dates.push(day);
+  }
+
+  const boards = await Promise.all(dates.map((day) => fetchDay(day).catch(() => null)));
+
+  const seen = new Map();
+  for (const board of boards) {
+    if (!board) continue;
+    for (const region of board.data.regions) {
+      for (const section of region.sections) {
+        const name = section.comp || cleanName(section.name);
+        if (!name) continue;
+        const dedupe = `${section.country}|${name}`;
+        if (seen.has(dedupe)) continue;
+        seen.set(dedupe, {
+          id: `${section.ccd}/${section.scd}/${section.id}`,
+          name,
+          name_ar: arName(section.country, name),
+          country: section.country,
+          region: section.region,
+        });
+      }
+    }
+  }
+
+  const items = [...seen.values()];
+  const regions = REGIONS.map((region) => ({
+    key: region.key,
+    name: region.en,
+    name_ar: region.ar,
+    items: items
+      .filter((item) => item.region === region.key)
+      .sort((a, b) => compareSections(a, b, region.key)),
+  })).filter((region) => region.items.length > 0);
+
+  const data = { regions, updated_at: new Date().toISOString() };
+  CACHE.set(key, { at: Date.now(), ttl: TTL_COMPETITIONS, data });
+  return data;
+}
+
+async function loadStandings(rawId) {
+  const parts = String(rawId || "").split("/");
+  if (parts.length !== 3) throw new Error("Invalid competition");
+  const [ccd, scd, sid] = parts.map((part) => part.trim());
+  if (!/^[a-z0-9-]+$/i.test(ccd) || !/^[a-z0-9-]+$/i.test(scd) || !/^\d+$/.test(sid)) {
+    throw new Error("Invalid competition");
+  }
+
+  const key = `standings:${ccd}/${scd}/${sid}`;
+  const hit = CACHE.get(key);
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.data;
+
+  const json = await getJson(`${API}/stage/soccer/${ccd}/${scd}/${sid}`);
+  const stages = json.Stages || [];
+  const stage = stages.find((item) => String(item.Sid) === sid) || stages[0];
+  if (!stage) throw new Error("Competition not found");
+
+  const country = String(stage.Cnm || "");
+  const name = String(stage.CompN || cleanName(stage.Snm) || "");
+  const region = regionOf(country) || "world";
+  const meta = { name, ar: arName(country, name), region };
+
+  const tables = stage.LeagueTable?.L?.[0]?.Tables || [];
+  const totals = tables.filter((table) => Number(table.LTT) === 1);
+  const selected = totals.length > 0 ? totals : tables;
+
+  const groups = selected
+    .map((table, index) => ({
+      key: `${stage.Sid}-${index}`,
+      name: selected.length > 1 ? String.fromCharCode(65 + index) : null,
+      rows: (table.team || []).map((team) => ({
+        id: String(team.Tid || team.Tnm || team.rnk),
+        position: toNum(team.rnk) ?? 0,
+        name: String(team.Snm || team.Tnm || ""),
+        logo: team.Img ? LOGO + team.Img : "",
+        played: toNum(team.pld) ?? 0,
+        wins: toNum(team.win) ?? 0,
+        draws: toNum(team.drw) ?? 0,
+        losses: toNum(team.lst) ?? 0,
+        diff: toNum(team.gd) ?? 0,
+        points: toNum(team.pts) ?? 0,
+      })),
+    }))
+    .filter((group) => group.rows.length > 0);
+
+  // Knockout competitions have no table, so their fixtures and results stand in.
+  const matches =
+    groups.length > 0
+      ? []
+      : (stage.Events || [])
+          .filter((event) => event?.T1?.[0]?.Nm && event?.T2?.[0]?.Nm)
+          .map((event) => normalizeEvent(event, meta))
+          .sort(byKickoff)
+          .slice(-30);
+
+  const data = {
+    competition: { name, name_ar: meta.ar, country, region },
+    groups,
+    legend: [],
+    matches,
+  };
+  CACHE.set(key, { at: Date.now(), ttl: TTL_PAST, data });
+  return data;
 }
 
 async function findMatch(matchId, date) {
@@ -531,11 +747,11 @@ export default async function (req) {
     }
 
     if (action === "competitions") {
-      return Response.json({ regions: [] });
+      return Response.json(await fetchCompetitions());
     }
 
     if (action === "standings") {
-      return Response.json({ error: "Standings are temporarily unavailable" }, { status: 502 });
+      return Response.json(await loadStandings(body.leagueId || body.id));
     }
 
     const date = validDate(body.date) || todayKey();
