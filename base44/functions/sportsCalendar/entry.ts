@@ -89,6 +89,41 @@ const ARAB_COUNTRY_RANK = [
   "Yemen", "Palestine", "Mauritania",
 ];
 
+const EUROPE_RANK = [
+  "Europe", "England", "Spain", "Italy", "Germany", "France", "Portugal", "Netherlands",
+  "Turkiye", "Belgium", "Scotland", "Greece", "Poland", "Croatia", "Serbia", "Ukraine",
+  "Czech Republic", "Austria", "Switzerland", "Denmark", "Sweden", "Norway", "Romania",
+  "Hungary", "Bulgaria", "Israel", "Cyprus", "Russia", "Slovakia", "Slovenia",
+];
+
+const AFRICA_RANK = [
+  "Africa", "South Africa", "Nigeria", "Kenya", "Tanzania", "Cameroon", "Ghana",
+  "Ivory Coast", "Senegal", "Zambia", "Uganda", "Angola", "Mozambique", "DR Congo",
+  "Ethiopia", "Rwanda", "Zimbabwe", "Mali", "Guinea", "Benin", "Togo", "Gabon",
+];
+
+const ASIA_RANK = [
+  "Asia", "Japan", "South Korea", "Korea Republic", "Australia", "China", "Iran",
+  "Uzbekistan", "India", "Thailand", "Vietnam", "Indonesia", "Malaysia", "Singapore",
+  "Hong Kong", "Philippines", "Taiwan", "Myanmar", "Cambodia", "Bangladesh", "Nepal",
+  "Tajikistan", "Turkmenistan", "Kyrgyzstan",
+];
+
+const AMERICAS_RANK = [
+  "Americas", "USA", "United States", "Mexico", "Brazil", "Argentina", "Colombia",
+  "Chile", "Peru", "Ecuador", "Uruguay", "Paraguay", "Bolivia", "Venezuela",
+  "Costa Rica", "Honduras", "Guatemala", "El Salvador", "Panama", "Jamaica",
+];
+
+const COUNTRY_ORDER = {
+  arab: ARAB_COUNTRY_RANK,
+  europe: EUROPE_RANK,
+  africa: AFRICA_RANK,
+  asia: ASIA_RANK,
+  americas: AMERICAS_RANK,
+  world: ["World", "International", "World Cup"],
+};
+
 const AR_NAMES = {
   "Morocco|Botola Pro": "البطولة الاحترافية المغربية",
   "Morocco|Throne Cup": "كأس العرش المغربي",
@@ -314,7 +349,7 @@ function compRank(name) {
 }
 
 function compareSections(a, b, regionKey) {
-  const order = regionKey === "arab" ? ARAB_COUNTRY_RANK : COUNTRY_RANK;
+  const order = COUNTRY_ORDER[regionKey] || COUNTRY_RANK;
   const rankA = order.indexOf(a.country);
   const rankB = order.indexOf(b.country);
   return (
@@ -414,10 +449,68 @@ function cleanName(name) {
 // Second and third tiers are pushed to the bottom of the competition picker
 // instead of being hidden, so every league stays reachable.
 const MINOR =
-  /(\b[2-9]\.\s|\b(ii|iii)\b|division [bc]\b|segunda|primera b|primera c|rfef|primavera|women|u-?1\d|u-?2\d|reserve|academy|challenger|national division|eerste|tweede|esiliiga|superettan|meistriliiga|prva nl|nacional b|federal a|liga de expansion|primera premier|liga premier|1st lig|2nd lig|1st division|2nd division|1\. division|2\. liga|2nd league|2\. snl|ii liga|elite 1|1-cfl)/i;
+  /(\b[2-9]\.\s|\b(ii|iii)\b|division [bc]\b|segunda|primera b|primera c|rfef|primavera|women|u-?1\d|u-?2\d|reserve|academy|challenger|national division|eerste|tweede|esiliiga|superettan|meistriliiga|prva nl|nacional b|federal a|liga de expansion|primera premier|liga premier|1st lig|2nd lig|1st division|2nd division|1\. division|2\. liga|2nd league|2\. snl|ii liga|elite 1|1-cfl|championship\b|trophy|league cup|super ?cup|supercopa|charity|shield)/i;
 
 function minorRank(name) {
   return MINOR.test(String(name || "")) ? 1 : 0;
+}
+
+// Each competition sits in one of three groups inside its continent.
+const NATIONAL_TEAM =
+  /(nations league|european championship|world cup|cup of nations|asian cup|gold cup|copa america|confederations|friendlies|qualification|qualifiers|olympic|gulf cup|arab cup|afcon)/i;
+const CUP_NAME = /(cup|copa|coppa|taça|taca|coupe|pokal|beker|trophy|kupa|puchar|shield|knockout)/i;
+const KIND_ORDER = { league: 0, cup: 1, national: 2 };
+
+// Continental competitions belong to no single country, so they are never trimmed.
+const CONTINENT_COUNTRIES = new Set([
+  "Europe", "Africa", "Asia", "Americas", "World", "International",
+  "North & Central America", "South America",
+]);
+
+function kindOf(country, name) {
+  const value = String(name || "");
+  if (NATIONAL_TEAM.test(value)) return "national";
+  return CUP_NAME.test(value) ? "cup" : "league";
+}
+
+// One league and one cup per country keeps every continent readable: the
+// weaker domestic competitions only made the picker long.
+function trimWeak(items) {
+  const kept = items.filter((item) => CONTINENT_COUNTRIES.has(item.country));
+  const byCountry = new Map();
+  for (const item of items) {
+    if (CONTINENT_COUNTRIES.has(item.country)) continue;
+    const key = `${item.country}|${item.kind}`;
+    if (!byCountry.has(key)) byCountry.set(key, []);
+    byCountry.get(key).push(item);
+  }
+  for (const list of byCountry.values()) {
+    list.sort(
+      (a, b) =>
+        minorRank(a.name) - minorRank(b.name) ||
+        compRank(a.name) - compRank(b.name) ||
+        a.name.localeCompare(b.name)
+    );
+    kept.push(...(list[0].kind === "national" ? list : list.slice(0, 1)));
+  }
+  return kept;
+}
+
+function compareItems(a, b, regionKey) {
+  return (KIND_ORDER[a.kind] ?? 3) - (KIND_ORDER[b.kind] ?? 3) || compareSections(a, b, regionKey);
+}
+
+// Only the strongest few countries of each continent keep their competitions,
+// which is what turns a 180-entry list into something browsable.
+const REGION_COUNTRY_CAP = { arab: 14, europe: 12, africa: 7, asia: 7, americas: 8, world: 30 };
+
+function capCountries(items, regionKey) {
+  const allowed = new Set();
+  for (const item of items) {
+    if (allowed.size >= (REGION_COUNTRY_CAP[regionKey] ?? 12)) break;
+    allowed.add(item.country);
+  }
+  return items.filter((item) => allowed.has(item.country));
 }
 
 // A full week each side of today, so continental competitions that play
@@ -426,7 +519,7 @@ const COMPETITION_DAYS = 6;
 const TTL_COMPETITIONS = 6 * 3_600_000;
 
 async function fetchCompetitions() {
-  const key = `competitions:${COMPETITION_DAYS}`;
+  const key = `competitions:v3:${COMPETITION_DAYS}`;
   const hit = CACHE.get(key);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.data;
 
@@ -454,6 +547,7 @@ async function fetchCompetitions() {
           name_ar: arName(section.country, name),
           country: section.country,
           region: section.region,
+          kind: kindOf(section.country, name),
         });
       }
     }
@@ -464,9 +558,12 @@ async function fetchCompetitions() {
     key: region.key,
     name: region.en,
     name_ar: region.ar,
-    items: items
-      .filter((item) => item.region === region.key)
-      .sort((a, b) => compareSections(a, b, region.key)),
+    items: capCountries(
+      trimWeak(items.filter((item) => item.region === region.key)).sort((a, b) =>
+        compareItems(a, b, region.key)
+      ),
+      region.key
+    ),
   })).filter((region) => region.items.length > 0);
 
   const data = { regions, updated_at: new Date().toISOString() };
@@ -504,30 +601,41 @@ async function loadStandings(rawId) {
     .map((table, index) => ({
       key: `${stage.Sid}-${index}`,
       name: selected.length > 1 ? String.fromCharCode(65 + index) : null,
-      rows: (table.team || []).map((team) => ({
-        id: String(team.Tid || team.Tnm || team.rnk),
-        position: toNum(team.rnk) ?? 0,
-        name: String(team.Snm || team.Tnm || ""),
-        logo: team.Img ? LOGO + team.Img : "",
-        played: toNum(team.pld) ?? 0,
-        wins: toNum(team.win) ?? 0,
-        draws: toNum(team.drw) ?? 0,
-        losses: toNum(team.lst) ?? 0,
-        diff: toNum(team.gd) ?? 0,
-        points: toNum(team.pts) ?? 0,
-      })),
+      rows: (table.team || [])
+        .map((team) => ({
+          id: String(team.Tid || team.Tnm || team.rnk),
+          position: toNum(team.rnk) ?? 0,
+          name: String(team.Snm || team.Tnm || ""),
+          logo: team.Img ? LOGO + team.Img : "",
+          played: toNum(team.pld) ?? 0,
+          wins: toNum(team.win) ?? 0,
+          draws: toNum(team.drw) ?? 0,
+          losses: toNum(team.lst) ?? 0,
+          diff: toNum(team.gd) ?? 0,
+          goals: toNum(team.gf) ?? 0,
+          points: toNum(team.pts) ?? 0,
+        }))
+        // Points first, then goal difference and goals scored.
+        .sort(
+          (a, b) =>
+            b.points - a.points || b.diff - a.diff || b.goals - a.goals || a.name.localeCompare(b.name)
+        )
+        .map((row, index) => ({ ...row, position: index + 1 })),
     }))
     .filter((group) => group.rows.length > 0);
 
-  // Knockout competitions have no table, so their fixtures and results stand in.
-  const matches =
-    groups.length > 0
-      ? []
-      : (stage.Events || [])
-          .filter((event) => event?.T1?.[0]?.Nm && event?.T2?.[0]?.Nm)
-          .map((event) => normalizeEvent(event, meta))
-          .sort(byKickoff)
-          .slice(-30);
+  // Every competition carries its results: live first, then the latest
+  // finished matches, then the next fixtures. Each row opens its match page.
+  const all = (stage.Events || [])
+    .filter((event) => event?.T1?.[0]?.Nm && event?.T2?.[0]?.Nm)
+    .map((event) => normalizeEvent(event, meta))
+    .sort(byKickoff);
+
+  const matches = [
+    ...all.filter((match) => match.status.type === "live"),
+    ...all.filter((match) => match.status.type === "finished").slice(-8).reverse(),
+    ...all.filter((match) => match.status.type === "upcoming").slice(0, 4),
+  ];
 
   const data = {
     competition: { name, name_ar: meta.ar, country, region },

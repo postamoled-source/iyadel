@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
-import MobileSelect from "@/components/MobileSelect";
+import CompetitionPicker from "./CompetitionPicker";
 import StandingsTable from "./StandingsTable";
 import MatchRow from "./MatchRow";
-import { Loader2, RefreshCw, Table2, Trophy } from "lucide-react";
+import { Loader2, RefreshCw, Table2 } from "lucide-react";
 
 const TEXT = {
   en: {
@@ -104,39 +104,18 @@ export default function StandingsView({ lang }) {
     if (leagueId) load(leagueId);
   }, [leagueId, load]);
 
-  const options = useMemo(() => {
-    const flat = regions.flatMap((region) =>
-      region.items.map((item) => ({
-        value: String(item.id),
-        label: lang === "ar" ? item.name_ar : item.name,
-        country: item.country,
-      }))
-    );
-    // Several countries share a competition name (Premier League, Cup, ...),
-    // so the country is added only where the label would otherwise repeat.
-    const seen = flat.reduce((acc, item) => {
-      acc[item.label] = (acc[item.label] || 0) + 1;
-      return acc;
-    }, {});
-    return flat.map((item) => ({
-      value: item.value,
-      label: seen[item.label] > 1 && item.country ? `${item.label} · ${item.country}` : item.label,
-    }));
-  }, [regions, lang]);
-
   const groups = data?.groups || [];
   const legend = data?.legend || [];
   const matches = data?.matches || [];
 
   return (
     <div className="space-y-3">
-      <MobileSelect
+      <CompetitionPicker
+        regions={regions}
         value={leagueId}
         onChange={setLeagueId}
-        options={options}
+        lang={lang}
         placeholder={t.pick}
-        leading={<Trophy className="h-4 w-4 shrink-0 text-[#6D28D9] dark:text-[#C4B5FD]" />}
-        triggerClassName="flex w-full items-center gap-2 rounded-2xl border border-[#F3F4F6] bg-white px-3 py-3 text-start text-[12px] font-bold text-[#111827] shadow-[0_4px_12px_rgba(109,40,217,0.08)] dark:border-[#4B3F8A] dark:bg-[#2D2A5A] dark:text-[#FEF3C7]"
       />
 
       {loading ? (
@@ -165,26 +144,12 @@ export default function StandingsView({ lang }) {
             {t.retry}
           </button>
         </div>
-      ) : groups.length === 0 ? (
-        matches.length > 0 ? (
-          <section className="overflow-hidden rounded-2xl border border-[#F3F4F6] bg-white shadow-[0_4px_12px_rgba(109,40,217,0.08)] dark:border-[#4B3F8A] dark:bg-[#2D2A5A]">
-            <header className="border-b border-[#F3F4F6] bg-[#FAFAFF] px-3 py-2 dark:border-[#4B3F8A] dark:bg-[#252153]">
-              <h3 className="text-[12px] font-bold text-[#111827] dark:text-[#FEF3C7]">{t.fixtures}</h3>
-              <p className="mt-0.5 text-[10px] leading-relaxed text-[#6B7280] dark:text-[#A8A6C4]">{t.knockoutNote}</p>
-            </header>
-            <div className="divide-y divide-[#F3F4F6] dark:divide-[#4B3F8A]">
-              {matches.map((match) => (
-                <MatchRow key={match.id} match={match} lang={lang} />
-              ))}
-            </div>
-          </section>
-        ) : (
-          <div className="rounded-2xl border border-dashed border-[#E9D5FF] bg-white px-5 py-8 text-center dark:border-[#4B3F8A] dark:bg-[#2D2A5A]">
-            <Table2 className="mx-auto mb-2 h-7 w-7 text-[#9CA3AF]" />
-            <p className="text-sm font-semibold text-[#111827] dark:text-[#FEF3C7]">{t.knockout}</p>
-            <p className="mt-1 text-[11px] text-[#6B7280] dark:text-[#A8A6C4]">{t.knockoutHint}</p>
-          </div>
-        )
+      ) : groups.length === 0 && matches.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#E9D5FF] bg-white px-5 py-8 text-center dark:border-[#4B3F8A] dark:bg-[#2D2A5A]">
+          <Table2 className="mx-auto mb-2 h-7 w-7 text-[#9CA3AF]" />
+          <p className="text-sm font-semibold text-[#111827] dark:text-[#FEF3C7]">{t.knockout}</p>
+          <p className="mt-1 text-[11px] text-[#6B7280] dark:text-[#A8A6C4]">{t.knockoutHint}</p>
+        </div>
       ) : (
         <>
           {data?.season && (
@@ -211,6 +176,24 @@ export default function StandingsView({ lang }) {
                 ))}
               </ul>
             </div>
+          )}
+
+          {matches.length > 0 && (
+            <section className="overflow-hidden rounded-2xl border border-[#F3F4F6] bg-white shadow-[0_4px_12px_rgba(109,40,217,0.08)] dark:border-[#4B3F8A] dark:bg-[#2D2A5A]">
+              <header className="border-b border-[#F3F4F6] bg-[#FAFAFF] px-3 py-2 dark:border-[#4B3F8A] dark:bg-[#252153]">
+                <h3 className="text-[12px] font-bold text-[#111827] dark:text-[#FEF3C7]">{t.fixtures}</h3>
+                {groups.length === 0 && (
+                  <p className="mt-0.5 text-[10px] leading-relaxed text-[#6B7280] dark:text-[#A8A6C4]">
+                    {t.knockoutNote}
+                  </p>
+                )}
+              </header>
+              <div className="divide-y divide-[#F3F4F6] dark:divide-[#4B3F8A]">
+                {matches.map((match) => (
+                  <MatchRow key={match.id} match={match} lang={lang} />
+                ))}
+              </div>
+            </section>
           )}
         </>
       )}
