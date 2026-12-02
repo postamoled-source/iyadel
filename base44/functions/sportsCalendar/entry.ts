@@ -69,6 +69,16 @@ const WORLD = new Set(["World", "International", "International Friendlies", "Cl
 // list stays focused on the competitions people actually follow.
 const SKIP = /(league 1|league 2|national league|northern premier|southern league|isthmian|oberliga|regionalliga|serie c|serie d|liga 3|2\. bundesliga|championnat national|liga portugal 2|laliga 2|serie b|vtora liga|erovnuli liga 2|super league 2|nb ii|liga leumit|azadegan|\bi liga\b|liga ii|baller league|premier league 2|women|friendlies|\bu1[5-9]\b|\bu2[0-3]\b)/i;
 
+// Domestic leagues left out of the competition picker on request.
+const BLOCKED = /^(Nigeria\|NPFL|Kenya\|Premier League|Tanzania\|Premier League)$/i;
+
+// Competitions that play once a season and therefore rarely fall inside the
+// discovery window; they are always offered in the picker.
+const CURATED = [
+  { id: "morocco/cup/21011", name: "Throne Cup", country: "Morocco", region: "arab", kind: "cup", match: /cup|throne/i },
+  { id: "africa/caf-super-cup/26634", name: "CAF Super Cup", country: "Africa", region: "africa", kind: "cup", match: /super ?cup/i },
+];
+
 const CONTINENTAL = [
   "Champions League", "Europa League", "Conference League", "Super Cup", "Nations League",
   "European Championship", "World Cup", "Copa America", "Africa Cup of Nations", "Asian Cup",
@@ -171,6 +181,7 @@ const AR_NAMES = {
   "USA|MLS": "الدوري الأمريكي",
   "Asia|AFC Champions League Elite": "دوري أبطال آسيا للنخبة",
   "Asia|AFC Champions League Two": "دوري أبطال آسيا 2",
+  "Africa|CAF Super Cup": "كأس السوبر الأفريقي",
   "Africa|CAF Champions League": "دوري أبطال أفريقيا",
   "Africa|CAF Confederation Cup": "كأس الكونفدرالية الأفريقية",
   "World|World Cup": "كأس العالم",
@@ -262,6 +273,9 @@ function regionOf(country) {
 function arName(country, name) {
   return AR_NAMES[`${country}|${name}`] || name;
 }
+
+// The feed names some cups generically ("Cup"), so they get their real name.
+const NAME_FIX = { "Morocco|Cup": "Throne Cup" };
 
 function todayKey() {
   return new Date().toISOString().slice(0, 10);
@@ -533,7 +547,7 @@ async function pool(items, limit, worker) {
 }
 
 async function fetchCompetitions() {
-  const key = `competitions:v5:${COMPETITION_DAYS}`;
+  const key = `competitions:v6:${COMPETITION_DAYS}`;
   const hit = CACHE.get(key);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.data;
 
@@ -552,7 +566,7 @@ async function fetchCompetitions() {
     for (const region of board.data.regions) {
       for (const section of region.sections) {
         const name = section.comp || cleanName(section.name);
-        if (!name) continue;
+        if (!name || BLOCKED.test(`${section.country}|${name}`)) continue;
         // A competition split into several stages (Group A, Group B…) keeps
         // one entry that carries every stage id, so its groups are shown
         // together under a single name.
@@ -576,17 +590,37 @@ async function fetchCompetitions() {
   }
 
   const items = [...seen.values()].map((item) => ({ ...item, id: item.ids.join("+") }));
-  const regions = REGIONS.map((region) => ({
-    key: region.key,
-    name: region.en,
-    name_ar: region.ar,
-    items: capCountries(
+  const regions = REGIONS.map((region) => {
+    const picked = capCountries(
       trimWeak(items.filter((item) => item.region === region.key)).sort((a, b) =>
         compareItems(a, b, region.key)
       ),
       region.key
-    ),
-  })).filter((region) => region.items.length > 0);
+    );
+    const extras = CURATED.filter((item) => item.region === region.key)
+      .filter(
+        (item) =>
+          !picked.some(
+            (existing) =>
+              existing.id === item.id ||
+              (existing.country === item.country && existing.kind === item.kind && item.match.test(existing.name))
+          )
+      )
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        name_ar: arName(item.country, item.name),
+        country: item.country,
+        region: item.region,
+        kind: item.kind,
+      }));
+    return {
+      key: region.key,
+      name: region.en,
+      name_ar: region.ar,
+      items: [...picked, ...extras].sort((a, b) => compareItems(a, b, region.key)),
+    };
+  }).filter((region) => region.items.length > 0);
 
   const data = { regions, updated_at: new Date().toISOString() };
   CACHE.set(key, { at: Date.now(), ttl: TTL_COMPETITIONS, data });
@@ -633,7 +667,8 @@ async function loadStandings(rawId) {
   const stage = stages.find((item) => String(item.Sid) === refs[0].sid) || stages[0];
 
   const country = String(stage.Cnm || "");
-  const name = String(stage.CompN || cleanName(stage.Snm) || "");
+  const rawName = String(stage.CompN || cleanName(stage.Snm) || "");
+  const name = NAME_FIX[`${country}|${rawName}`] || rawName;
   const region = regionOf(country) || "world";
   const meta = { name, ar: arName(country, name), region };
 
