@@ -83,10 +83,11 @@ const COUNTRY_RANK = [
   "Belgium", "Brazil", "Argentina", "USA", "Mexico", "Japan",
 ];
 
+// Only the Arab competitions people actually follow; the weaker leagues are
+// left out so the region stays short.
 const ARAB_COUNTRY_RANK = [
   "Morocco", "Egypt", "Saudi Arabia", "Algeria", "Tunisia", "Qatar", "United Arab Emirates",
-  "Kuwait", "Iraq", "Jordan", "Bahrain", "Oman", "Lebanon", "Libya", "Sudan", "Syria",
-  "Yemen", "Palestine", "Mauritania",
+  "Iraq", "Jordan",
 ];
 
 const EUROPE_RANK = [
@@ -502,7 +503,7 @@ function compareItems(a, b, regionKey) {
 
 // Only the strongest few countries of each continent keep their competitions,
 // which is what turns a 180-entry list into something browsable.
-const REGION_COUNTRY_CAP = { arab: 14, europe: 12, africa: 7, asia: 7, americas: 8, world: 30 };
+const REGION_COUNTRY_CAP = { arab: 9, europe: 10, africa: 6, asia: 6, americas: 7, world: 30 };
 
 function capCountries(items, regionKey) {
   const allowed = new Set();
@@ -513,13 +514,26 @@ function capCountries(items, regionKey) {
   return items.filter((item) => allowed.has(item.country));
 }
 
-// A full week each side of today, so continental competitions that play
-// midweek and league rounds at the weekend are both covered.
-const COMPETITION_DAYS = 6;
+// Continental competitions and domestic cups only play every few weeks, so the
+// discovery window is wide enough to always pick them up.
+const COMPETITION_DAYS = 20;
 const TTL_COMPETITIONS = 6 * 3_600_000;
 
+async function pool(items, limit, worker) {
+  const out = new Array(items.length);
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor++;
+      out[index] = await worker(items[index]).catch(() => null);
+    }
+  });
+  await Promise.all(runners);
+  return out;
+}
+
 async function fetchCompetitions() {
-  const key = `competitions:v3:${COMPETITION_DAYS}`;
+  const key = `competitions:v5:${COMPETITION_DAYS}`;
   const hit = CACHE.get(key);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.data;
 
@@ -530,7 +544,7 @@ async function fetchCompetitions() {
     if (day) dates.push(day);
   }
 
-  const boards = await Promise.all(dates.map((day) => fetchDay(day).catch(() => null)));
+  const boards = await pool(dates, 8, (day) => fetchDay(day));
 
   const seen = new Map();
   for (const board of boards) {
@@ -539,10 +553,18 @@ async function fetchCompetitions() {
       for (const section of region.sections) {
         const name = section.comp || cleanName(section.name);
         if (!name) continue;
+        // A competition split into several stages (Group A, Group B…) keeps
+        // one entry that carries every stage id, so its groups are shown
+        // together under a single name.
         const dedupe = `${section.country}|${name}`;
-        if (seen.has(dedupe)) continue;
+        const stageId = `${section.ccd}/${section.scd}/${section.id}`;
+        const existing = seen.get(dedupe);
+        if (existing) {
+          if (!existing.ids.includes(stageId)) existing.ids.push(stageId);
+          continue;
+        }
         seen.set(dedupe, {
-          id: `${section.ccd}/${section.scd}/${section.id}`,
+          ids: [stageId],
           name,
           name_ar: arName(section.country, name),
           country: section.country,
@@ -553,7 +575,7 @@ async function fetchCompetitions() {
     }
   }
 
-  const items = [...seen.values()];
+  const items = [...seen.values()].map((item) => ({ ...item, id: item.ids.join("+") }));
   const regions = REGIONS.map((region) => ({
     key: region.key,
     name: region.en,
@@ -572,36 +594,65 @@ async function fetchCompetitions() {
 }
 
 async function loadStandings(rawId) {
-  const parts = String(rawId || "").split("/");
-  if (parts.length !== 3) throw new Error("Invalid competition");
-  const [ccd, scd, sid] = parts.map((part) => part.trim());
-  if (!/^[a-z0-9-]+$/i.test(ccd) || !/^[a-z0-9-]+$/i.test(scd) || !/^\d+$/.test(sid)) {
-    throw new Error("Invalid competition");
-  }
+  const refs = String(rawId || "")
+    .split("+")
+    .filter(Boolean)
+    .map((raw) => {
+      const parts = raw.split("/");
+      if (parts.length !== 3) throw new Error("Invalid competition");
+      const [ccd, scd, sid] = parts.map((part) => part.trim());
+      if (!/^[a-z0-9-]+$/i.test(ccd) || !/^[a-z0-9-]+$/i.test(scd) || !/^\d+$/.test(sid)) {
+        throw new Error("Invalid competition");
+      }
+      return { ccd, scd, sid };
+    });
+  if (refs.length === 0) throw new Error("Invalid competition");
 
-  const key = `standings:${ccd}/${scd}/${sid}`;
+  const key = `standings:v3:${refs.map((ref) => `${ref.ccd}/${ref.scd}/${ref.sid}`).join("+")}`;
   const hit = CACHE.get(key);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.data;
 
-  const json = await getJson(`${API}/stage/soccer/${ccd}/${scd}/${sid}`);
-  const stages = json.Stages || [];
-  const stage = stages.find((item) => String(item.Sid) === sid) || stages[0];
-  if (!stage) throw new Error("Competition not found");
+  const payloads = await Promise.all(
+    refs.map((ref) =>
+      getJson(`${API}/stage/soccer/${ref.ccd}/${ref.scd}/${ref.sid}`).catch(() => null)
+    )
+  );
+
+  const stages = [];
+  const stageIds = new Set();
+  for (const payload of payloads) {
+    for (const item of payload?.Stages || []) {
+      const id = String(item.Sid);
+      if (stageIds.has(id)) continue;
+      stageIds.add(id);
+      stages.push(item);
+    }
+  }
+  if (stages.length === 0) throw new Error("Competition not found");
+
+  const stage = stages.find((item) => String(item.Sid) === refs[0].sid) || stages[0];
 
   const country = String(stage.Cnm || "");
   const name = String(stage.CompN || cleanName(stage.Snm) || "");
   const region = regionOf(country) || "world";
   const meta = { name, ar: arName(country, name), region };
 
-  const tables = stage.LeagueTable?.L?.[0]?.Tables || [];
-  const totals = tables.filter((table) => Number(table.LTT) === 1);
-  const selected = totals.length > 0 ? totals : tables;
+  // A competition runs over several stages (group stage, knockout rounds), so
+  // the table is read from every stage that has one: opening a knockout match
+  // still shows the group tables of the same competition.
+  const tableStages = stages.filter(
+    (item) => (item.LeagueTable?.L?.[0]?.Tables || []).length > 0
+  );
 
-  const groups = selected
-    .map((table, index) => ({
-      key: `${stage.Sid}-${index}`,
-      name: selected.length > 1 ? String.fromCharCode(65 + index) : null,
-      rows: (table.team || [])
+  const groups = [];
+  for (const tableStage of tableStages) {
+    const tables = tableStage.LeagueTable?.L?.[0]?.Tables || [];
+    const totals = tables.filter((table) => Number(table.LTT) === 1);
+    const selected = totals.length > 0 ? totals : tables;
+    const stageLabel = String(tableStage.Snm || "").split(":").slice(1).join(":").trim();
+
+    selected.forEach((table, index) => {
+      const rows = (table.team || [])
         .map((team) => ({
           id: String(team.Tid || team.Tnm || team.rnk),
           position: toNum(team.rnk) ?? 0,
@@ -620,16 +671,35 @@ async function loadStandings(rawId) {
           (a, b) =>
             b.points - a.points || b.diff - a.diff || b.goals - a.goals || a.name.localeCompare(b.name)
         )
-        .map((row, index) => ({ ...row, position: index + 1 })),
-    }))
-    .filter((group) => group.rows.length > 0);
+        .map((row, i) => ({ ...row, position: i + 1 }));
+
+      if (rows.length === 0) return;
+
+      const label =
+        selected.length > 1
+          ? String.fromCharCode(65 + index)
+          : tableStages.length > 1
+            ? stageLabel || null
+            : null;
+
+      groups.push({ key: `${tableStage.Sid}-${index}`, name: label, rows });
+    });
+  }
 
   // Every competition carries its results: live first, then the latest
   // finished matches, then the next fixtures. Each row opens its match page.
-  const all = (stage.Events || [])
-    .filter((event) => event?.T1?.[0]?.Nm && event?.T2?.[0]?.Nm)
-    .map((event) => normalizeEvent(event, meta))
-    .sort(byKickoff);
+  const seen = new Set();
+  const all = [];
+  for (const stageItem of stages) {
+    for (const event of stageItem.Events || []) {
+      if (!event?.T1?.[0]?.Nm || !event?.T2?.[0]?.Nm) continue;
+      const id = String(event.Eid);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      all.push(normalizeEvent(event, meta));
+    }
+  }
+  all.sort(byKickoff);
 
   const matches = [
     ...all.filter((match) => match.status.type === "live"),
