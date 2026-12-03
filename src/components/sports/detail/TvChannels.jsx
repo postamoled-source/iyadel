@@ -5,6 +5,12 @@ const TEXT = {
   ar: { title: "القنوات الناقلة" },
 };
 
+function labelOf(channel, lang) {
+  if (typeof channel === "string") return channel;
+  if (lang === "ar") return channel.ar || channel.en;
+  return channel.en || channel.ar;
+}
+
 export default function TvChannels({ channels, lang }) {
   if (!channels || channels.length === 0) return null;
   const t = TEXT[lang] || TEXT.en;
@@ -16,13 +22,13 @@ export default function TvChannels({ channels, lang }) {
         {t.title}
       </p>
       <div className="flex flex-wrap gap-1.5">
-        {channels.map((name) => (
+        {channels.map((channel, index) => (
           <span
-            key={name}
+            key={`${typeof channel === "string" ? channel : channel.en}-${index}`}
             dir="auto"
             className="rounded-lg bg-[#F5F3FF] px-2 py-1 text-[10.5px] font-semibold text-[#6D28D9] dark:bg-[#3B3670] dark:text-[#C4B5FD]"
           >
-            {name}
+            {labelOf(channel, lang)}
           </span>
         ))}
       </div>

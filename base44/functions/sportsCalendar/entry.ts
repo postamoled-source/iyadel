@@ -1,3 +1,5 @@
+import { arabChannels, mergeTv } from "../../shared/arabTv.ts";
+
 const UA = {
   "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
   Accept: "application/json",
@@ -941,7 +943,7 @@ function buildMatch(matchId, found, incidents, lineups) {
       logo: awayTeam.Img ? LOGO + awayTeam.Img : "",
     },
     events,
-    tv: tvChannels(event),
+    tv: mergeTv(arabChannels(String(section.country || ""), section.name), tvChannels(event)),
     lineups: {
       home: buildLineup((lineups?.Lu || []).find((t) => String(t.Tnb) === "1"), "home"),
       away: buildLineup((lineups?.Lu || []).find((t) => String(t.Tnb) === "2"), "away"),
