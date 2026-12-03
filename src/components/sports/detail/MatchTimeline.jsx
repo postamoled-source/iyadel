@@ -75,7 +75,7 @@ export default function MatchTimeline({ events, lang }) {
             <span className="h-px flex-1 bg-[#EDE9FE] dark:bg-[#4B3F8A]" />
           </div>
         ) : (
-          <div key={index} className="grid grid-cols-[1fr_40px_1fr] items-center gap-1 py-1.5">
+          <div key={index} dir="ltr" className="grid grid-cols-[1fr_40px_1fr] items-center gap-1 py-1.5">
             <div className="min-w-0">{event.side === "home" && <EventContent event={event} t={t} align="home" />}</div>
             <div className="text-center">
               <span className="text-[10px] font-bold tabular-nums text-[#6B7280] dark:text-[#A8A6C4]">{event.minute}</span>

@@ -77,6 +77,7 @@ const BLOCKED = /^(Nigeria\|NPFL|Kenya\|Premier League|Tanzania\|Premier League)
 const CURATED = [
   { id: "morocco/cup/21011", name: "Throne Cup", country: "Morocco", region: "arab", kind: "cup", match: /cup|throne/i },
   { id: "africa/caf-super-cup/26634", name: "CAF Super Cup", country: "Africa", region: "africa", kind: "cup", match: /super ?cup/i },
+  { id: "fifa/u17", name: "U-17 World Cup", country: "World", region: "world", kind: "national", match: /u-?17/i },
 ];
 
 const CONTINENTAL = [
@@ -185,6 +186,7 @@ const AR_NAMES = {
   "Africa|CAF Champions League": "دوري أبطال أفريقيا",
   "Africa|CAF Confederation Cup": "كأس الكونفدرالية الأفريقية",
   "World|World Cup": "كأس العالم",
+  "World|U-17 World Cup": "كأس العالم للناشئين تحت 17 سنة",
   "World|Club World Cup": "كأس العالم للأندية",
   "Saudi Arabia|Saudi Professional League": "دوري روشن السعودي",
   "Qatar|Qatar Stars League": "دوري نجوم قطر",
@@ -417,6 +419,24 @@ async function fetchDay(date) {
     sections.push(section);
   }
 
+  // The U-17 World Cup is missing from this feed, so its day comes from FIFA.
+  const fifa = await loadFifaData().catch(() => null);
+  const fifaDay = (fifa?.matches || []).filter(
+    (match) => String(match.kickoff || "").slice(0, 10) === date
+  );
+  if (fifaDay.length > 0) {
+    sections.push({
+      id: "fifa-u17",
+      name: U17.name,
+      name_ar: arName(U17.country, U17.name),
+      region: U17.region,
+      country: U17.country,
+      logo: "",
+      fifa: true,
+      matches: fifaDay.sort(byKickoff),
+    });
+  }
+
   const regions = REGIONS.map((region) => ({
     key: region.key,
     name: region.en,
@@ -565,6 +585,7 @@ async function fetchCompetitions() {
     if (!board) continue;
     for (const region of board.data.regions) {
       for (const section of region.sections) {
+        if (section.fifa) continue;
         const name = section.comp || cleanName(section.name);
         if (!name || BLOCKED.test(`${section.country}|${name}`)) continue;
         // A competition split into several stages (Group A, Group B…) keeps
@@ -920,6 +941,7 @@ function buildMatch(matchId, found, incidents, lineups) {
       logo: awayTeam.Img ? LOGO + awayTeam.Img : "",
     },
     events,
+    tv: tvChannels(event),
     lineups: {
       home: buildLineup((lineups?.Lu || []).find((t) => String(t.Tnb) === "1"), "home"),
       away: buildLineup((lineups?.Lu || []).find((t) => String(t.Tnb) === "2"), "away"),
@@ -946,6 +968,219 @@ async function loadMatch(matchId, date) {
   return data;
 }
 
+/* --------- Youth tournaments: the main feed carries no U-17 World Cup --------- */
+
+const FIFA_API = "https://api.fifa.com/api/v3";
+const FIFA_TTL = 5 * 60_000;
+const INFLIGHT = new Map();
+
+const U17 = {
+  competitionId: "102",
+  seasonId: "292937",
+  name: "U-17 World Cup",
+  country: "World",
+  region: "world",
+};
+
+const MENA_TV = new Set([
+  "MA", "DZ", "TN", "LY", "EG", "SA", "AE", "QA", "KW", "BH", "OM", "YE",
+  "JO", "LB", "IQ", "SY", "SD", "PS",
+]);
+
+async function getFifaJson(url) {
+  const res = await fetch(url, {
+    headers: { Accept: "application/json", "User-Agent": UA["User-Agent"] },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`Feed responded ${res.status}`);
+  return res.json();
+}
+
+function fifaText(list) {
+  return String((list || [])[0]?.Description || "");
+}
+
+function fifaState(item) {
+  const status = Number(item?.MatchStatus);
+  const home = item?.Home?.Score;
+  const away = item?.Away?.Score;
+  const scored = home !== null && home !== undefined && away !== null && away !== undefined;
+  if (!scored) return "upcoming";
+  return status === 0 ? "finished" : "live";
+}
+
+function normalizeFifaEvent(item, meta) {
+  const state = fifaState(item);
+  const played = state !== "upcoming";
+  const homeScore = played ? toNum(item.Home?.Score) : null;
+  const awayScore = played ? toNum(item.Away?.Score) : null;
+  return {
+    id: String(item.IdMatch),
+    external: true,
+    competition: meta.name,
+    competition_ar: arName(meta.country, meta.name),
+    region: meta.region,
+    group: fifaText(item.GroupName) || null,
+    kickoff: item.Date ? new Date(item.Date).toISOString() : null,
+    home: {
+      id: item.Home?.IdTeam ? String(item.Home.IdTeam) : null,
+      name: fifaText(item.Home?.TeamName),
+      logo: "",
+      score: homeScore,
+      red: 0,
+    },
+    away: {
+      id: item.Away?.IdTeam ? String(item.Away.IdTeam) : null,
+      name: fifaText(item.Away?.TeamName),
+      logo: "",
+      score: awayScore,
+      red: 0,
+    },
+    status: {
+      type: state,
+      label: state === "live" ? "LIVE" : null,
+      score_str: played ? `${homeScore ?? 0} - ${awayScore ?? 0}` : null,
+    },
+  };
+}
+
+// Group tables are computed from the results, points then goal difference.
+function buildFifaGroups(rows) {
+  const tables = new Map();
+
+  const touch = (team, group) => {
+    if (!tables.has(group)) tables.set(group, new Map());
+    const table = tables.get(group);
+    const id = String(team?.IdTeam || fifaText(team?.TeamName));
+    if (!table.has(id)) {
+      table.set(id, {
+        id,
+        name: fifaText(team?.TeamName),
+        logo: "",
+        played: 0,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        diff: 0,
+        goals: 0,
+        against: 0,
+        points: 0,
+      });
+    }
+    return table.get(id);
+  };
+
+  for (const item of rows) {
+    const group = fifaText(item.GroupName);
+    if (!/^group/i.test(group)) continue;
+    const home = touch(item.Home, group);
+    const away = touch(item.Away, group);
+    if (fifaState(item) !== "finished") continue;
+
+    const homeGoals = toNum(item.Home?.Score) ?? 0;
+    const awayGoals = toNum(item.Away?.Score) ?? 0;
+    home.played += 1;
+    away.played += 1;
+    home.goals += homeGoals;
+    home.against += awayGoals;
+    away.goals += awayGoals;
+    away.against += homeGoals;
+
+    if (homeGoals > awayGoals) {
+      home.wins += 1;
+      away.losses += 1;
+      home.points += 3;
+    } else if (homeGoals < awayGoals) {
+      away.wins += 1;
+      home.losses += 1;
+      away.points += 3;
+    } else {
+      home.draws += 1;
+      away.draws += 1;
+      home.points += 1;
+      away.points += 1;
+    }
+  };
+
+  return [...tables.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([group, table]) => ({
+      key: group,
+      name: group.replace(/^group\s*/i, ""),
+      rows: [...table.values()]
+        .map((row) => ({ ...row, diff: row.goals - row.against }))
+        .sort(
+          (a, b) =>
+            b.points - a.points || b.diff - a.diff || b.goals - a.goals || a.name.localeCompare(b.name)
+        )
+        .map((row, index) => ({ ...row, position: index + 1 })),
+    }))
+    .filter((group) => group.rows.length > 0);
+}
+
+async function fetchFifaData() {
+  const json = await getFifaJson(
+    `${FIFA_API}/calendar/matches?idCompetition=${U17.competitionId}&idSeason=${U17.seasonId}&count=500&language=en`
+  );
+  const rows = (json.Results || []).filter((item) => item?.Home && item?.Away);
+  if (rows.length === 0) throw new Error("Competition not found");
+  return { rows, matches: rows.map((item) => normalizeFifaEvent(item, U17)).sort(byKickoff) };
+}
+
+function loadFifaData() {
+  const key = "fifa:u17";
+  const hit = CACHE.get(key);
+  if (hit && Date.now() - hit.at < hit.ttl) return Promise.resolve(hit.data);
+  if (INFLIGHT.has(key)) return INFLIGHT.get(key);
+
+  const pending = fetchFifaData()
+    .then((data) => {
+      CACHE.set(key, { at: Date.now(), ttl: FIFA_TTL, data });
+      INFLIGHT.delete(key);
+      return data;
+    })
+    .catch((error) => {
+      INFLIGHT.delete(key);
+      throw error;
+    });
+  INFLIGHT.set(key, pending);
+  return pending;
+}
+
+async function loadFifaCompetition() {
+  const { rows, matches } = await loadFifaData();
+  return {
+    competition: { name: U17.name, name_ar: arName(U17.country, U17.name), country: U17.country, region: U17.region },
+    groups: buildFifaGroups(rows),
+    legend: [],
+    matches: [
+      ...matches.filter((match) => match.status.type === "live"),
+      ...matches.filter((match) => match.status.type === "finished").slice(-8).reverse(),
+      ...matches.filter((match) => match.status.type === "upcoming").slice(0, 4),
+    ],
+  };
+}
+
+// Channels the feed lists for a broadcast, the local ones first.
+function tvChannels(event) {
+  const media = event?.Media || {};
+  const found = new Map();
+  for (const key of Object.keys(media)) {
+    for (const item of media[key] || []) {
+      if (item?.type !== "TV_CHANNEL" || !item?.eventId) continue;
+      const name = String(item.eventId);
+      const countries = Array.isArray(item.allowedCountries) ? item.allowedCountries : [];
+      const rank = countries.includes("MA") ? 0 : countries.some((code) => MENA_TV.has(code)) ? 1 : 2;
+      const seen = found.get(name);
+      if (seen === undefined || rank < seen) found.set(name, rank);
+    }
+  }
+  return [...found.entries()]
+    .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+    .slice(0, 8)
+    .map(([name]) => name);
+}
+
 export default async function (req) {
   try {
     const body = await req.json().catch(() => ({}));
@@ -964,7 +1199,9 @@ export default async function (req) {
     }
 
     if (action === "standings") {
-      return Response.json(await loadStandings(body.leagueId || body.id));
+      const leagueId = String(body.leagueId || body.id || "");
+      if (leagueId === "fifa/u17") return Response.json(await loadFifaCompetition());
+      return Response.json(await loadStandings(leagueId));
     }
 
     const date = validDate(body.date) || todayKey();

@@ -8,6 +8,7 @@ import MatchTimeline from "@/components/sports/detail/MatchTimeline";
 import Lineups from "@/components/sports/detail/Lineups";
 import CardsPanel from "@/components/sports/detail/CardsPanel";
 import ScorersPanel from "@/components/sports/detail/ScorersPanel";
+import TvChannels from "@/components/sports/detail/TvChannels";
 import { detailText } from "@/components/sports/detail/labels";
 
 const TABS = ["events", "lineups", "cards", "scorers"];
@@ -105,6 +106,8 @@ export default function MatchDetail() {
       ) : (
         <div className="mt-3 space-y-3">
           <MatchScoreboard match={match} lang={lang} />
+
+          <TvChannels channels={match.tv} lang={lang} />
 
           <div className="grid grid-cols-4 gap-1 rounded-xl bg-[#F5F3FF] p-1 dark:bg-[#252153]">
             {TABS.map((key) => (

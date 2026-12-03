@@ -54,7 +54,7 @@ export default function MatchScoreboard({ match, lang }) {
         </span>
       </div>
 
-      <div className="mt-3 grid grid-cols-3 items-start gap-2">
+      <div dir="ltr" className="mt-3 grid grid-cols-3 items-start gap-2">
         <TeamColumn team={match.home} red={status.home_red} />
 
         <div className="flex flex-col items-center gap-1.5 pt-2">

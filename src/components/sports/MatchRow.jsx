@@ -35,32 +35,32 @@ export default function MatchRow({ match, lang }) {
   const { status } = match;
   const played = status.type === "finished" || status.type === "live";
   const time = match.kickoff
-    ? new Date(match.kickoff).toLocaleTimeString(lang === "ar" ? "ar-MA" : "en-GB", { hour: "2-digit", minute: "2-digit" })
+    ? new Date(match.kickoff).toLocaleTimeString(lang === "ar" ? "ar-MA" : "en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
     : "";
-
   const day = match.kickoff ? String(match.kickoff).slice(0, 10) : "";
 
-  return (
-    <Link
-      to={`/sports/match/${match.id}${day ? `?d=${day}` : ""}`}
-      className="flex items-center gap-2 px-3 py-2.5 transition-colors hover:bg-[#F5F3FF] dark:hover:bg-[#332F63]"
-    >
-      <div className="w-11 shrink-0 text-center">
-        {status.type === "live" ? (
-          <span className="inline-flex flex-col items-center gap-0.5">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#EF4444]" />
-            <span className="text-[10px] font-bold text-[#EF4444]">{status.label || "LIVE"}</span>
-          </span>
-        ) : status.type === "finished" ? (
-          <span className="text-[10px] font-bold text-[#6B7280] dark:text-[#A8A6C4]">{labels.ft}</span>
-        ) : status.type === "postponed" || status.type === "canceled" ? (
-          <span className="text-[9px] font-bold leading-tight text-[#F59E0B]">
-            {status.type === "postponed" ? labels.postponed : labels.canceled}
-          </span>
-        ) : (
-          <span className="text-[11px] font-bold text-[#6D28D9] dark:text-[#C4B5FD]">{time}</span>
-        )}
-      </div>
+  const statusText =
+    status.type === "live" ? (
+      <span className="inline-flex flex-col items-center gap-0.5">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#EF4444]" />
+        <span className="text-[10px] font-bold text-[#EF4444]">{status.label || "LIVE"}</span>
+      </span>
+    ) : status.type === "finished" ? (
+      <span className="text-[10px] font-bold text-[#6B7280] dark:text-[#A8A6C4]">{labels.ft}</span>
+    ) : status.type === "postponed" || status.type === "canceled" ? (
+      <span className="text-[9px] font-bold leading-tight text-[#F59E0B]">
+        {status.type === "postponed" ? labels.postponed : labels.canceled}
+      </span>
+    ) : (
+      <span className="text-[11px] font-bold text-[#6D28D9] dark:text-[#C4B5FD]">{time}</span>
+    );
+
+  const body = (
+    <div dir="ltr" className="flex items-center gap-2 px-3 py-2.5">
+      <div className="w-11 shrink-0 text-center">{statusText}</div>
 
       <Team team={match.home} align="end" />
 
@@ -76,7 +76,20 @@ export default function MatchRow({ match, lang }) {
 
       <Team team={match.away} align="start" />
 
-      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#C4B5FD] rtl:rotate-180" />
+      {!match.external && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#C4B5FD]" />}
+    </div>
+  );
+
+  if (match.external) {
+    return body;
+  }
+
+  return (
+    <Link
+      to={`/sports/match/${match.id}${day ? `?d=${day}` : ""}`}
+      className="block transition-colors hover:bg-[#F5F3FF] dark:hover:bg-[#332F63]"
+    >
+      {body}
     </Link>
   );
 }
