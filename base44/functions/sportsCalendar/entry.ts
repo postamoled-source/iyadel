@@ -1,4 +1,5 @@
 import { arabChannels, mergeTv } from "../../shared/arabTv.ts";
+import { EURO_CUPS, loadEuroCup } from "../../shared/uefaCups.ts";
 
 const UA = {
   "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
@@ -569,7 +570,7 @@ async function pool(items, limit, worker) {
 }
 
 async function fetchCompetitions() {
-  const key = `competitions:v6:${COMPETITION_DAYS}`;
+  const key = `competitions:v7:${COMPETITION_DAYS}`;
   const hit = CACHE.get(key);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.data;
 
@@ -637,11 +638,24 @@ async function fetchCompetitions() {
         region: item.region,
         kind: item.kind,
       }));
+    // UEFA's club competitions are missing from the calendar feed, so they are
+    // always offered first among the European competitions.
+    const cups =
+      region.key === "europe"
+        ? EURO_CUPS.filter((item) => !picked.some((existing) => existing.name === item.name)).map((item) => ({
+            id: item.id,
+            name: item.name,
+            name_ar: item.name_ar,
+            country: "Europe",
+            region: "europe",
+            kind: "league",
+          }))
+        : [];
     return {
       key: region.key,
       name: region.en,
       name_ar: region.ar,
-      items: [...picked, ...extras].sort((a, b) => compareItems(a, b, region.key)),
+      items: [...cups, ...picked, ...extras].sort((a, b) => compareItems(a, b, region.key)),
     };
   }).filter((region) => region.items.length > 0);
 
@@ -1203,6 +1217,7 @@ export default async function (req) {
     if (action === "standings") {
       const leagueId = String(body.leagueId || body.id || "");
       if (leagueId === "fifa/u17") return Response.json(await loadFifaCompetition());
+      if (leagueId.startsWith("uefa/")) return Response.json(await loadEuroCup(leagueId));
       return Response.json(await loadStandings(leagueId));
     }
 
