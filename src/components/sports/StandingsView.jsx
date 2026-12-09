@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import CompetitionPicker from "./CompetitionPicker";
 import StandingsTable from "./StandingsTable";
+import ScorersTable from "./ScorersTable";
 import MatchRow from "./MatchRow";
 import { Loader2, RefreshCw, Table2 } from "lucide-react";
 
@@ -107,6 +108,7 @@ export default function StandingsView({ lang }) {
   const groups = data?.groups || [];
   const legend = data?.legend || [];
   const matches = data?.matches || [];
+  const scorers = data?.scorers || [];
 
   return (
     <div className="space-y-3">
@@ -161,6 +163,8 @@ export default function StandingsView({ lang }) {
           {groups.map((group) => (
             <StandingsTable key={group.key} group={group} lang={lang} />
           ))}
+
+          <ScorersTable scorers={scorers} lang={lang} />
 
           {legend.length > 0 && (
             <div className="rounded-2xl border border-[#F3F4F6] bg-white px-3 py-2.5 dark:border-[#4B3F8A] dark:bg-[#2D2A5A]">

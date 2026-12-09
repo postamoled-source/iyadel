@@ -49,7 +49,9 @@ export default function MatchRow({ match, lang }) {
         <span className="text-[10px] font-bold text-[#EF4444]">{status.label || "LIVE"}</span>
       </span>
     ) : status.type === "finished" ? (
-      <span className="text-[10px] font-bold text-[#6B7280] dark:text-[#A8A6C4]">{labels.ft}</span>
+      <span className="text-[9px] font-bold leading-tight text-[#6B7280] dark:text-[#A8A6C4]">
+        {status.label || labels.ft}
+      </span>
     ) : status.type === "postponed" || status.type === "canceled" ? (
       <span className="text-[9px] font-bold leading-tight text-[#F59E0B]">
         {status.type === "postponed" ? labels.postponed : labels.canceled}
